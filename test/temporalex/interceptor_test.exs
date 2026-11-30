@@ -177,6 +177,7 @@ defmodule Temporalex.InterceptorUnitTest do
 
     Temporalex.Client.start_link(
       Keyword.merge(client_opts,
+        name: nil,
         backend: Temporalex.Backend.Test,
         namespace: Temporalex.TestSupport.Namespace.name()
       )
