@@ -1687,14 +1687,14 @@ defmodule Temporalex.Core.Executor do
   defp spawn_phase_dispatch(%State{phase: phase} = state, message) do
     dispatch_id = phase.owner_thread_id ++ [{:h, phase.dispatch_counter}]
 
-    {fun, update_protocol_instance_id, signal?} =
+    {fun, update_protocol_instance_id, signal_name} =
       case message do
         {:signal, name, args, _headers, _identity} ->
           handler = Map.fetch!(phase.signal_handlers, name)
-          {fn -> handler.(args, phase.state) end, nil, true}
+          {fn -> handler.(args, phase.state) end, nil, name}
 
         {:update, _name, args, _headers, protocol_instance_id, handler} ->
-          {fn -> handler.(args, phase.state) end, protocol_instance_id, false}
+          {fn -> handler.(args, phase.state) end, protocol_instance_id, nil}
       end
 
     phase = %{phase | active_dispatch: dispatch_id, dispatch_counter: phase.dispatch_counter + 1}
@@ -1704,7 +1704,7 @@ defmodule Temporalex.Core.Executor do
     |> spawn_thread(dispatch_id, :phase_dispatch, fun,
       phase_id: phase.id,
       update_protocol_instance_id: update_protocol_instance_id,
-      signal?: signal?,
+      signal_name: signal_name,
       non_cancellable_depth:
         Map.fetch!(state.threads, phase.owner_thread_id).non_cancellable_depth
     )
@@ -1757,6 +1757,7 @@ defmodule Temporalex.Core.Executor do
   defp fail_thread(state, thread_id, reason) do
     thread = Map.fetch!(state.threads, thread_id)
     state = put_thread(state, %{thread | status: :failed, error: reason})
+    :ok = log_failed_signal_handler(state, thread, reason)
 
     # Unwrap raised exceptions so callers (root → Rust encoder, parallel
     # branch → result list, phase handler → update response) see the
@@ -1790,6 +1791,30 @@ defmodule Temporalex.Core.Executor do
         complete_async_update(state, thread, {:rejected, unwrapped})
     end
   end
+
+  defp log_failed_signal_handler(%State{is_replaying: true}, _thread, _reason), do: :ok
+
+  defp log_failed_signal_handler(_state, %Thread{signal_name: nil}, _reason), do: :ok
+
+  defp log_failed_signal_handler(
+         _state,
+         _thread,
+         {:exception, %Temporalex.Failure.CancelledError{}, _stack}
+       ),
+       do: :ok
+
+  defp log_failed_signal_handler(state, %Thread{signal_name: name}, {kind, reason, stack}) do
+    Logger.error(
+      "signal handler for #{inspect(name)} failed, so the signal is dropped\n" <>
+        Exception.format(erlang_kind(kind), reason, stack),
+      workflow_id: state.workflow_id,
+      run_id: state.run_id,
+      signal_name: name
+    )
+  end
+
+  defp erlang_kind(:exception), do: :error
+  defp erlang_kind(kind), do: kind
 
   defp fail_root_thread(state, reason, unwrapped) do
     case unwrap_cancelled_failure(reason) do
@@ -1888,7 +1913,7 @@ defmodule Temporalex.Core.Executor do
     state = %{state | phase: phase}
 
     state =
-      if thread.signal? do
+      if thread.signal_name do
         apply_signal_handler_result(state, thread, result)
       else
         apply_update_handler_result(state, thread, result)
@@ -1904,7 +1929,7 @@ defmodule Temporalex.Core.Executor do
     state = %{state | phase: phase}
 
     state =
-      if thread.signal? do
+      if thread.signal_name do
         state
       else
         append_command(state, %Command.RespondToUpdate{
@@ -1995,6 +2020,7 @@ defmodule Temporalex.Core.Executor do
     |> spawn_thread(async_id, kind, async_fun,
       phase_id: phase.id,
       update_protocol_instance_id: protocol_instance_id,
+      signal_name: dispatch_thread.signal_name,
       non_cancellable_depth: dispatch_thread.non_cancellable_depth
     )
     |> enqueue_ready(async_id)
@@ -2149,7 +2175,7 @@ defmodule Temporalex.Core.Executor do
       index: Keyword.get(opts, :index),
       phase_id: phase_id,
       update_protocol_instance_id: Keyword.get(opts, :update_protocol_instance_id),
-      signal?: Keyword.get(opts, :signal?, false),
+      signal_name: Keyword.get(opts, :signal_name),
       non_cancellable_depth: Keyword.get(opts, :non_cancellable_depth, 0)
     }
 
