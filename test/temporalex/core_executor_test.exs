@@ -635,6 +635,29 @@ defmodule Temporalex.CoreExecutorTest do
     end
   end
 
+  defmodule RaisingSignalWorkflow do
+    use Temporalex.Workflow
+
+    def run(_) do
+      settled =
+        API.phase!(%{},
+          signal: %{
+            "payment_settled" => fn [%{"payment_id" => id}], acc ->
+              {:noreply, Map.put(acc, id, :settled)}
+            end,
+            "refund" => fn [id], acc -> {:async, fn -> raise "refund #{id} failed" end, acc} end,
+            "late" => fn [id], acc ->
+              :ok = API.sleep!(10)
+              {:noreply, Map.put(acc, id, :late)}
+            end,
+            "done" => fn _args, acc -> {:stop, acc} end
+          }
+        )
+
+      {:ok, settled}
+    end
+  end
+
   defmodule UpdateWorkflow do
     use Temporalex.Workflow
 
@@ -1867,6 +1890,67 @@ defmodule Temporalex.CoreExecutorTest do
                ])
 
       assert {:complete, {:ok, 1}} = TestHarness.resolve(exec, %Job.TimerFired{seq: timer_seq})
+    end
+
+    test "a raising signal handler is logged with its signal name, and the phase carries on" do
+      assert {:ok, exec} =
+               TestHarness.start_workflow(RaisingSignalWorkflow, nil, workflow_id: "wf-raising")
+
+      assert {:waiting, _info} = TestHarness.next(exec)
+
+      log =
+        capture_log(fn ->
+          assert {:waiting, %{state: %{}}} =
+                   TestHarness.send_signal(exec, "payment_settled", [%{"status" => "settled"}])
+        end)
+
+      assert log =~ ~s(signal handler for "payment_settled" failed, so the signal is dropped)
+      assert log =~ "FunctionClauseError"
+      assert log =~ "signal_name=payment_settled"
+      assert log =~ "workflow_id=wf-raising"
+
+      assert {:complete, {:ok, %{}}} = TestHarness.send_signal(exec, "done")
+    end
+
+    test "a raising async signal handler is logged with its signal name" do
+      assert {:ok, exec} = TestHarness.start_workflow(RaisingSignalWorkflow, nil)
+      assert {:waiting, _info} = TestHarness.next(exec)
+
+      log =
+        capture_log(fn ->
+          assert {:waiting, _info} = TestHarness.send_signal(exec, "refund", ["r-1"])
+        end)
+
+      assert log =~ ~s(signal handler for "refund" failed, so the signal is dropped)
+      assert log =~ "refund r-1 failed"
+    end
+
+    test "a raising signal handler is not logged again on replay" do
+      assert {:ok, exec} = TestHarness.start_workflow(RaisingSignalWorkflow, nil)
+      assert {:waiting, _info} = TestHarness.next(exec)
+
+      log =
+        capture_log(fn ->
+          assert {:waiting, _info} =
+                   TestHarness.send_signal(exec, "payment_settled", [%{}], replay: true)
+        end)
+
+      refute log =~ "signal handler"
+    end
+
+    test "a signal handler cut short by workflow cancellation is not logged as a failure" do
+      assert {:ok, exec} = TestHarness.start_workflow(RaisingSignalWorkflow, nil)
+      assert {:waiting, _info} = TestHarness.next(exec)
+
+      log =
+        capture_log(fn ->
+          TestHarness.activate_raw(exec, [
+            %Job.SignalReceived{name: "late", args: ["l-1"]},
+            %Job.CancelWorkflow{reason: "requested"}
+          ])
+        end)
+
+      refute log =~ "signal handler"
     end
 
     test "updates emit accepted before handler commands and complete after handler result" do
