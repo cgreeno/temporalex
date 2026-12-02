@@ -42,6 +42,10 @@ defmodule Temporalex.StructuredErrorsIntegrationTest do
       retry_policy: [maximum_attempts: 1] do
       raise RuntimeError, message
     end
+
+    defactivity charge(%{amount: amount}), start_to_close_timeout: 5_000 do
+      {:ok, amount}
+    end
   end
 
   defmodule Workflow do
@@ -63,6 +67,13 @@ defmodule Temporalex.StructuredErrorsIntegrationTest do
 
     def run({:raise_generic, message}) do
       case Activities.raise_generic(message) do
+        {:error, failure} -> {:ok, {:got_failure, failure}}
+        other -> {:error, {:expected_failure, other}}
+      end
+    end
+
+    def run({:charge, input}) do
+      case Activities.charge(input) do
         {:error, failure} -> {:ok, {:got_failure, failure}}
         other -> {:error, {:expected_failure, other}}
       end
@@ -130,6 +141,24 @@ defmodule Temporalex.StructuredErrorsIntegrationTest do
     assert cause.type == "InvalidSku"
     assert cause.message == "invalid sku"
     assert cause.retryable? == false
+  end
+
+  test "an input the activity's own head rejects fails on the first attempt under the default retry policy",
+       %{client: client} do
+    {:ok, handle} =
+      Temporalex.Client.start_workflow(client, Workflow, {:charge, "oops"},
+        workflow_id: "se-head-#{System.unique_integer([:positive])}",
+        timeout: 10_000
+      )
+
+    assert {:ok, {:got_failure, failure}} =
+             Temporalex.Client.get_result(handle, timeout: 15_000)
+
+    assert %Temporalex.Failure.ActivityError{retry_state: :non_retryable_failure, cause: cause} =
+             failure
+
+    assert %Temporalex.Failure.ApplicationError{type: "FunctionClauseError", retryable?: false} =
+             cause
   end
 
   test "Bare {:error, reason} from activity wraps into ApplicationError with the reason as details",
