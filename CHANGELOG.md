@@ -50,6 +50,13 @@
   that does not decode fails that activity as a non-retryable
   `UndecodableActivityInput`. Both log a warning. Bytes that are not a
   protobuf at all still stop the worker, because they name no task.
+- **A signal handler that raises is logged.** The signal was dropped with no
+  trace, so a payload the handler's pattern did not match looked the same as a
+  signal that was never sent. The executor now logs the failure at `:error`
+  with its stacktrace and `workflow_id`, `run_id` and `signal_name` metadata,
+  for a phase handler and for its `{:async, fun, state}` function. The signal
+  is still dropped, since a signal has no caller to reply to. Nothing is logged
+  during replay, or for the `CancelledError` of a cancelled workflow.
 
 ## 0.7.2 — 2026-11-25
 
