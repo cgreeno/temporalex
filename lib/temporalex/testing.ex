@@ -177,7 +177,7 @@ defmodule Temporalex.Testing do
   def assert_next_command(%Run{} = run, expected \\ nil) do
     case Runner.peek_next(run) do
       :empty ->
-        flunk("expected another workflow command, but no commands are queued")
+        flunk(Runner.no_commands_message("another workflow command", Runner.terminal(run)))
 
       {:ok, command} ->
         if command_matches?(command, expected) do
