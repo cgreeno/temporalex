@@ -70,6 +70,13 @@ defmodule Temporalex.Testing.Runner do
   def replay(%Run{pid: pid}), do: GenServer.call(pid, :replay, :infinity)
   def snapshot(%Run{pid: pid}), do: GenServer.call(pid, :snapshot, :infinity)
 
+  def no_commands_message(expected, nil), do: "expected #{expected}, but no commands are queued"
+
+  def no_commands_message(expected, terminal) do
+    "expected #{expected}, but no commands are queued and the workflow run is already " <>
+      "terminal: #{inspect(terminal)}"
+  end
+
   @impl GenServer
   def init({workflow_module, input, opts}) do
     case TestHarness.start_workflow(workflow_module, input, opts) do
@@ -104,7 +111,7 @@ defmodule Temporalex.Testing.Runner do
   def handle_call(:pop_next_command, _from, state) do
     case state.queue do
       [] ->
-        {:reply, {:error, "expected another workflow command, but no commands are queued"}, state}
+        {:reply, {:error, no_commands_message("another workflow command", state.terminal)}, state}
 
       [command | rest] ->
         {:reply, {:ok, command}, %{state | queue: rest}}
@@ -114,7 +121,7 @@ defmodule Temporalex.Testing.Runner do
   def handle_call({:pop_next_activity, opts}, _from, state) do
     case state.queue do
       [] ->
-        {:reply, {:error, "expected a scheduled activity, but no commands are queued"}, state}
+        {:reply, {:error, no_commands_message("a scheduled activity", state.terminal)}, state}
 
       [%Command.ScheduleActivity{} = command | rest] ->
         if activity_matches?(command, opts) do
@@ -135,7 +142,7 @@ defmodule Temporalex.Testing.Runner do
   def handle_call({:pop_next_timer, opts}, _from, state) do
     case state.queue do
       [] ->
-        {:reply, {:error, "expected a started timer, but no commands are queued"}, state}
+        {:reply, {:error, no_commands_message("a started timer", state.terminal)}, state}
 
       [%Command.StartTimer{} = command | rest] ->
         if timer_matches?(command, opts) do

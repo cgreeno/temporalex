@@ -50,6 +50,12 @@
   that does not decode fails that activity as a non-retryable
   `UndecodableActivityInput`. Both log a warning. Bytes that are not a
   protobuf at all still stop the worker, because they name no task.
+- **The testing kit says why nothing was queued.** When a workflow had
+  already failed, `assert_next_activity/2`, `assert_next_timer/2` and
+  `assert_next_command/2` said only that no commands were queued, while the
+  run held the reason. They now add the run's terminal state, such as
+  `{:failed_workflow, reason}` for a failed workflow or `{:failed, reason}` for
+  a failed workflow task.
 
 ## 0.7.2 — 2026-11-25
 
