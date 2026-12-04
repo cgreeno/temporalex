@@ -50,6 +50,13 @@
   that does not decode fails that activity as a non-retryable
   `UndecodableActivityInput`. Both log a warning. Bytes that are not a
   protobuf at all still stop the worker, because they name no task.
+- **An input an activity's own head or guard rejects fails at once.** Since
+  0.5.4 such an input fails on the worker as a `FunctionClauseError`, which was
+  classified retryable, so with Temporal's default retry policy the activity
+  retried forever on an input that could never match. It now fails as a
+  non-retryable `FunctionClauseError` on the first attempt. A
+  `FunctionClauseError` raised by a function the activity calls is still
+  retried.
 
 ## 0.7.2 — 2026-11-25
 

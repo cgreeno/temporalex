@@ -29,6 +29,18 @@ defmodule Temporalex.ServerIntegrationTest do
       raise message
     end
 
+    defactivity charge(%{amount: amount}) do
+      {:ok, amount}
+    end
+
+    defactivity positive(n) when is_integer(n) do
+      {:ok, n}
+    end
+
+    defactivity parse(value) do
+      {:ok, Integer.parse(value)}
+    end
+
     defactivity cancellable(ctx, parent) do
       send(parent, {:activity_started, self()})
 
@@ -391,6 +403,45 @@ defmodule Temporalex.ServerIntegrationTest do
                   type: "RuntimeError"
                 }}
            } = TestBackend.fetch_activity_completion(worker, "activity-crash")
+  end
+
+  test "an input the activity's own head or guard rejects fails without a retry",
+       %{worker: worker} do
+    for {token, name, input} <- [
+          {"activity-pattern", "charge", ["oops"]},
+          {"activity-guard", "positive", ["x"]}
+        ] do
+      TestBackend.send_activity_task(
+        worker,
+        activity_task(token, "#{inspect(Activities)}.#{name}", input)
+      )
+
+      assert %ActivityCompletion{
+               result:
+                 {:error,
+                  %Temporalex.Failure.ApplicationError{
+                    type: "FunctionClauseError",
+                    retryable?: false
+                  }}
+             } = TestBackend.fetch_activity_completion(worker, token)
+    end
+  end
+
+  test "a FunctionClauseError from a function the activity calls is still retried",
+       %{worker: worker} do
+    TestBackend.send_activity_task(
+      worker,
+      activity_task("activity-inner", "#{inspect(Activities)}.parse", [1])
+    )
+
+    assert %ActivityCompletion{
+             result:
+               {:error,
+                %Temporalex.Failure.ApplicationError{
+                  type: "FunctionClauseError",
+                  retryable?: true
+                }}
+           } = TestBackend.fetch_activity_completion(worker, "activity-inner")
   end
 
   test "activity context supports cooperative cancellation", %{worker: worker} do

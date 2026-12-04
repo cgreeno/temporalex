@@ -23,6 +23,11 @@ defmodule Temporalex.Activity do
   on the worker — unit-test it directly with
   `Temporalex.Testing.run_activity/4`, no Temporal anywhere.
 
+  The generated wrappers forward their arguments untouched, so patterns and
+  guards in the head are matched by the implementation, on the worker, not at
+  the call site. An input that does not match is scheduled, then fails that
+  activity on its first attempt as a non-retryable `FunctionClauseError`.
+
   Options given to `use Temporalex.Activity` become module-wide defaults;
   per-activity options override them key by key. Declared options are part
   of a scheduled activity's replay identity, so treat module defaults as
