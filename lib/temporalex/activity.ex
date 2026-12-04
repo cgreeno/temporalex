@@ -34,6 +34,12 @@ defmodule Temporalex.Activity do
   Declaring `ctx` (or `context`) as the first argument opts the implementation
   into a `Temporalex.Activity.Context` — invisible to workflow-side callers.
 
+  An argument cannot have a default value, and `defactivity` refuses one at
+  compile time. The generated functions end with an optional keyword list of
+  call options, so `charge(amount, currency \\\\ "GBP")` would take the `timeout:`
+  in `charge(100, timeout: 5_000)` as the currency. Take a map and default
+  inside the body, or define a second activity.
+
   See `docs/rfcs/0003-activity-surface.md`.
   """
 
@@ -224,13 +230,6 @@ defmodule Temporalex.Activity do
     {dispatch_args, context?} = dispatch_args(args_ast)
     validate_arg_shapes!(caller.module, name, args_ast)
 
-    # The dispatch/bang wrappers forward values; they never destructure. So
-    # their heads are opaque generated vars rather than the author's patterns.
-    # That matters three ways: a bare `_` has no name to forward, two args
-    # like (_x, x) would collide once the underscore was stripped, and a
-    # pattern such as %{amount: amount} used to be re-built as an expression
-    # in the input list — silently dropping every other key on the way to the
-    # activity. The implementation keeps the author's patterns verbatim.
     public_args =
       dispatch_args
       |> Enum.with_index()
