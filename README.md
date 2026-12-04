@@ -167,6 +167,12 @@ override is a keyword option, validated against what the backend honours:
 Payment.charge!(amount, timeout: 10_000)
 ```
 
+An activity's arguments cannot have default values. The generated functions
+end with that optional keyword list, so in `charge(amount, currency \\ "GBP")`
+the call `charge(100, timeout: 5_000)` would pass the options as the currency.
+`defactivity` refuses a default at compile time. Take a map and default inside
+the body, or define a second activity.
+
 ### Testing an activity
 
 Call the implementation directly. No Temporal server is involved:

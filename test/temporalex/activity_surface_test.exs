@@ -162,6 +162,49 @@ defmodule Temporalex.ActivitySurfaceTest do
       defactivity destructures(%{amount: amount}) do
         {:ok, amount}
       end
+
+      defactivity ping() do
+        {:ok, :pong}
+      end
+
+      defactivity bare_ping do
+        {:ok, :pong}
+      end
+
+      defactivity ignores_both(_, _) do
+        {:ok, :ignored}
+      end
+    end
+
+    defmodule ArityWorkflow do
+      use Temporalex.Workflow
+
+      def run(:ping), do: Shapes.ping()
+      def run(:bare_ping), do: Shapes.bare_ping()
+      def run({:ignores_both, first, second}), do: Shapes.ignores_both(first, second)
+    end
+
+    test "an activity with no arguments dispatches, with or without parentheses" do
+      for name <- [:ping, :bare_ping] do
+        {:ok, run} = Temporalex.Testing.start_workflow(ArityWorkflow, name)
+
+        activity = Temporalex.Testing.assert_next_activity(run, type: {Shapes, name})
+        assert activity.input == []
+
+        Temporalex.Testing.complete_activity(run, activity, {:ok, :pong})
+        Temporalex.Testing.assert_completed(run, :pong)
+        assert Temporalex.Testing.run_activity(Shapes, name, []) == {:ok, :pong}
+      end
+    end
+
+    test "two bare underscores forward both values" do
+      {:ok, run} = Temporalex.Testing.start_workflow(ArityWorkflow, {:ignores_both, :a, :b})
+
+      activity = Temporalex.Testing.assert_next_activity(run)
+      assert activity.input == [:a, :b]
+
+      Temporalex.Testing.complete_activity(run, activity, {:ok, :ignored})
+      Temporalex.Testing.assert_completed(run, :ignored)
     end
 
     test "a bare underscore argument compiles and dispatches" do
@@ -256,6 +299,51 @@ defmodule Temporalex.ActivitySurfaceTest do
         end
 
       assert Exception.message(error) =~ "`currency`"
+    end
+
+    test "a default on the only argument is refused" do
+      error =
+        assert_raise ArgumentError, fn ->
+          defmodule OnlyArgumentDefaulted do
+            use Temporalex.Activity
+
+            defactivity charge(amount \\ 100) do
+              {:ok, amount}
+            end
+          end
+        end
+
+      assert Exception.message(error) =~ "`amount` has a default value"
+    end
+
+    test "a default on the first argument is refused" do
+      error =
+        assert_raise ArgumentError, fn ->
+          defmodule FirstArgumentDefaulted do
+            use Temporalex.Activity
+
+            defactivity charge(amount \\ 100, currency) do
+              {:ok, {amount, currency}}
+            end
+          end
+        end
+
+      assert Exception.message(error) =~ "`amount` has a default value"
+    end
+
+    test "a default on ctx is refused" do
+      error =
+        assert_raise ArgumentError, fn ->
+          defmodule ContextDefaulted do
+            use Temporalex.Activity
+
+            defactivity charge(ctx \\ nil, amount) do
+              {:ok, {ctx, amount}}
+            end
+          end
+        end
+
+      assert Exception.message(error) =~ "`ctx` has a default value"
     end
   end
 
