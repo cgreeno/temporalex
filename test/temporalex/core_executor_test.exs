@@ -123,6 +123,16 @@ defmodule Temporalex.CoreExecutorTest do
     def run(_), do: raise("boom")
   end
 
+  defmodule NonYieldingWorkflow do
+    use Temporalex.Workflow
+
+    def run(parent) do
+      send(parent, {:non_yielding_thread, self()})
+      Process.sleep(:infinity)
+      {:ok, :never}
+    end
+  end
+
   defmodule ActivityWorkflow do
     use Temporalex.Workflow
 
@@ -1030,6 +1040,20 @@ defmodule Temporalex.CoreExecutorTest do
 
       assert {:failed, %RuntimeError{message: message}} = TestHarness.resolve(exec, [])
       assert message =~ "workflow thread [] exited unexpectedly: :killed"
+    end
+
+    test "a thread that does not yield within five seconds fails the activation with the watchdog's reason" do
+      assert {:ok, exec} =
+               TestHarness.start_workflow(NonYieldingWorkflow, self(), safe_mode: :off)
+
+      activation = Task.async(fn -> TestHarness.next(exec) end)
+      assert_receive {:non_yielding_thread, runner_pid}, 1_000
+      runner_ref = Process.monitor(runner_pid)
+
+      assert {:failed, %RuntimeError{message: "workflow thread [] did not yield"}} =
+               Task.await(activation, 10_000)
+
+      assert_runtime_teardown(exec, runner_pid, runner_ref)
     end
 
     test "runtime abort tears down signal waiters on missing replay command" do

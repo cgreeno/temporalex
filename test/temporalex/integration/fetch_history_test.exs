@@ -57,6 +57,15 @@ defmodule Temporalex.FetchHistoryIntegrationTest do
     end
   end
 
+  defmodule Stuck do
+    use Temporalex.Workflow
+
+    def run(_input) do
+      Process.sleep(30_000)
+      {:ok, :never}
+    end
+  end
+
   setup_all do
     unless temporal_available?() do
       raise "Temporal dev server not reachable at 127.0.0.1:7233"
@@ -81,7 +90,7 @@ defmodule Temporalex.FetchHistoryIntegrationTest do
         name: worker,
         client: client,
         task_queue: task_queue,
-        workflows: [Workflow, LongerWorkflow, Stuck, TimerSignalWorkflow],
+        workflows: [Workflow, LongerWorkflow, TimerSignalWorkflow],
         activities: [Activities]
       )
 
@@ -168,27 +177,28 @@ defmodule Temporalex.FetchHistoryIntegrationTest do
     assert length(three_activities.events) > length(one_activity.events)
   end
 
-  defmodule Stuck do
-    use Temporalex.Workflow
-
-    # Blocks the executor thread past its did-not-yield bound (5s), which
-    # fails the ACTIVATION — a workflow-task failure the server retries —
-    # rather than failing the workflow. The workflow sits Running, stuck,
-    # which is exactly the state stuck_reason/1 exists to explain.
-    def run(_input) do
-      Process.sleep(30_000)
-      {:ok, :never}
-    end
-  end
-
   @tag timeout: 90_000
   test "stuck_reason reads a stuck workflow's failed-task reason from live history",
        %{client: client} do
+    task_queue = "fetch-history-stuck-#{System.unique_integer([:positive])}"
+
+    start_supervised!(
+      {Temporalex.Worker,
+       name: Module.concat(client, StuckWorker),
+       client: client,
+       task_queue: task_queue,
+       workflows: [Stuck],
+       activities: []}
+    )
+
     {:ok, handle} =
       Temporalex.Client.start_workflow(client, Stuck, nil,
         workflow_id: "fetch-history-stuck-#{System.unique_integer([:positive])}",
+        task_queue: task_queue,
         timeout: 10_000
       )
+
+    on_exit(fn -> Temporalex.Client.terminate_workflow(handle, reason: "stuck repro done") end)
 
     # Wait out the first activation abort (5s) plus server round trips, then
     # poll history until the WorkflowTaskFailed event lands.
@@ -208,15 +218,8 @@ defmodule Temporalex.FetchHistoryIntegrationTest do
            "no workflow_task_failed event appeared — the stuck repro never failed a task"
 
     assert is_integer(event_id)
-
-    # Two executor writers race to set the failure reason (the did-not-yield
-    # watchdog vs the killed thread's exit during teardown) — either way the
-    # recorded failure must carry a usable message and the right cause.
-    assert is_binary(message) and message != ""
+    assert message == "workflow thread [] did not yield"
     assert reason.cause == :WORKFLOW_TASK_FAILED_CAUSE_WORKFLOW_WORKER_UNHANDLED_FAILURE
-
-    # Stop the retry loop; the workflow is unrecoverable by design.
-    Temporalex.Client.terminate_workflow(handle, reason: "stuck repro done")
   end
 
   test "a fetched history replays clean against the same code — the round trip",
