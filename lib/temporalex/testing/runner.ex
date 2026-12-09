@@ -70,13 +70,6 @@ defmodule Temporalex.Testing.Runner do
   def replay(%Run{pid: pid}), do: GenServer.call(pid, :replay, :infinity)
   def snapshot(%Run{pid: pid}), do: GenServer.call(pid, :snapshot, :infinity)
 
-  def no_commands_message(expected, nil), do: "expected #{expected}, but no commands are queued"
-
-  def no_commands_message(expected, terminal) do
-    "expected #{expected}, but no commands are queued and the workflow run is already " <>
-      "terminal: #{inspect(terminal)}"
-  end
-
   @impl GenServer
   def init({workflow_module, input, opts}) do
     case TestHarness.start_workflow(workflow_module, input, opts) do
@@ -296,6 +289,13 @@ defmodule Temporalex.Testing.Runner do
     }
 
     {:reply, snapshot, state}
+  end
+
+  defp no_commands_message(expected, nil), do: "expected #{expected}, but no commands are queued"
+
+  defp no_commands_message(expected, terminal) do
+    "expected #{expected}, but no commands are queued and the workflow run is already " <>
+      "terminal: #{inspect(terminal)}"
   end
 
   defp activate(%State{} = state, jobs, opts) do

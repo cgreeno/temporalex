@@ -116,7 +116,7 @@ defmodule Temporalex.TestingTest do
     def run(reason), do: {:error, reason}
   end
 
-  defmodule SleepingWorkflow do
+  defmodule UnsafeCallWorkflow do
     use Temporalex.Workflow
 
     def run(_) do
@@ -256,15 +256,13 @@ defmodule Temporalex.TestingTest do
 
       error = assert_raise ExUnit.AssertionError, fn -> assert_next_activity(run) end
 
-      assert error.message =~
+      assert error.message ==
                "expected a scheduled activity, but no commands are queued and the workflow " <>
-                 "run is already terminal: {:failed_workflow,"
-
-      assert error.message =~ ":planned"
+                 "run is already terminal: {:failed_workflow, :planned}"
     end
 
     test "shows the reason when the workflow task has failed" do
-      assert {:ok, run} = start_workflow(SleepingWorkflow, nil)
+      assert {:ok, run} = start_workflow(UnsafeCallWorkflow, nil)
 
       error = assert_raise ExUnit.AssertionError, fn -> assert_next_timer(run) end
 
