@@ -646,6 +646,7 @@ defmodule Temporalex.CoreExecutorTest do
               {:noreply, Map.put(acc, id, :settled)}
             end,
             "refund" => fn [id], acc -> {:async, fn -> raise "refund #{id} failed" end, acc} end,
+            "void" => fn [id], _acc -> throw({:void, id}) end,
             "late" => fn [id], acc ->
               :ok = API.sleep!(10)
               {:noreply, Map.put(acc, id, :late)}
@@ -1900,16 +1901,19 @@ defmodule Temporalex.CoreExecutorTest do
 
       log =
         capture_log(fn ->
-          assert {:waiting, %{state: %{}}} =
+          assert {:waiting, %{state: state}} =
                    TestHarness.send_signal(exec, "payment_settled", [%{"status" => "settled"}])
+
+          assert state == %{}
         end)
 
-      assert log =~ ~s(signal handler for "payment_settled" failed, so the signal is dropped)
+      assert log =~ ~s(signal handler for "payment_settled" failed\n)
       assert log =~ "FunctionClauseError"
       assert log =~ "signal_name=payment_settled"
       assert log =~ "workflow_id=wf-raising"
 
-      assert {:complete, {:ok, %{}}} = TestHarness.send_signal(exec, "done")
+      assert {:complete, {:ok, settled}} = TestHarness.send_signal(exec, "done")
+      assert settled == %{}
     end
 
     test "a raising async signal handler is logged with its signal name" do
@@ -1921,8 +1925,20 @@ defmodule Temporalex.CoreExecutorTest do
           assert {:waiting, _info} = TestHarness.send_signal(exec, "refund", ["r-1"])
         end)
 
-      assert log =~ ~s(signal handler for "refund" failed, so the signal is dropped)
+      assert log =~ ~s(signal handler for "refund" failed\n)
       assert log =~ "refund r-1 failed"
+    end
+
+    test "a throwing signal handler is logged as a throw" do
+      assert {:ok, exec} = TestHarness.start_workflow(RaisingSignalWorkflow, nil)
+      assert {:waiting, _info} = TestHarness.next(exec)
+
+      log =
+        capture_log(fn ->
+          assert {:waiting, _info} = TestHarness.send_signal(exec, "void", ["v-1"])
+        end)
+
+      assert log =~ ~s(signal handler for "void" failed\n** (throw\) {:void, "v-1"})
     end
 
     test "a raising signal handler is not logged again on replay" do
@@ -1942,14 +1958,15 @@ defmodule Temporalex.CoreExecutorTest do
       assert {:ok, exec} = TestHarness.start_workflow(RaisingSignalWorkflow, nil)
       assert {:waiting, _info} = TestHarness.next(exec)
 
-      log =
-        capture_log(fn ->
+      {completion, log} =
+        with_log(fn ->
           TestHarness.activate_raw(exec, [
             %Job.SignalReceived{name: "late", args: ["l-1"]},
             %Job.CancelWorkflow{reason: "requested"}
           ])
         end)
 
+      assert {:ok, [%Command.CancelWorkflow{}]} = completion.status
       refute log =~ "signal handler"
     end
 

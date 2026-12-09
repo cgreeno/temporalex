@@ -105,7 +105,7 @@ defmodule Temporalex.ErrorPathsTest do
 
       # First signal: bad. Handler raises. Phase swallows it, state unchanged.
       log = capture_log(fn -> assert {:waiting, _} = TestHarness.send_signal(exec, "bad", []) end)
-      assert log =~ ~s(signal handler for "bad" failed, so the signal is dropped)
+      assert log =~ ~s(signal handler for "bad" failed\n)
 
       # Phase still alive: inc bumps state to 1.
       assert {:waiting, _} = TestHarness.send_signal(exec, "inc", [])

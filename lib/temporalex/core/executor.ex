@@ -1805,7 +1805,7 @@ defmodule Temporalex.Core.Executor do
 
   defp log_failed_signal_handler(state, %Thread{signal_name: name}, {kind, reason, stack}) do
     Logger.error(
-      "signal handler for #{inspect(name)} failed, so the signal is dropped\n" <>
+      "signal handler for #{inspect(name)} failed\n" <>
         Exception.format(erlang_kind(kind), reason, stack),
       workflow_id: state.workflow_id,
       run_id: state.run_id,
