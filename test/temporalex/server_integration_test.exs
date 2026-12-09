@@ -41,6 +41,12 @@ defmodule Temporalex.ServerIntegrationTest do
       {:ok, Integer.parse(value)}
     end
 
+    defactivity total(order) do
+      {:ok, amount_of(order)}
+    end
+
+    defp amount_of(%{amount: amount}), do: amount
+
     defactivity cancellable(ctx, parent) do
       send(parent, {:activity_started, self()})
 
@@ -405,7 +411,7 @@ defmodule Temporalex.ServerIntegrationTest do
            } = TestBackend.fetch_activity_completion(worker, "activity-crash")
   end
 
-  test "an input the activity's own head or guard rejects fails without a retry",
+  test "an input the activity's own pattern or guard rejects fails without a retry",
        %{worker: worker} do
     for {token, name, input} <- [
           {"activity-pattern", "charge", ["oops"]},
@@ -429,19 +435,21 @@ defmodule Temporalex.ServerIntegrationTest do
 
   test "a FunctionClauseError from a function the activity calls is still retried",
        %{worker: worker} do
-    TestBackend.send_activity_task(
-      worker,
-      activity_task("activity-inner", "#{inspect(Activities)}.parse", [1])
-    )
+    for {token, name} <- [{"activity-other-module", "parse"}, {"activity-own-helper", "total"}] do
+      TestBackend.send_activity_task(
+        worker,
+        activity_task(token, "#{inspect(Activities)}.#{name}", [1])
+      )
 
-    assert %ActivityCompletion{
-             result:
-               {:error,
-                %Temporalex.Failure.ApplicationError{
-                  type: "FunctionClauseError",
-                  retryable?: true
-                }}
-           } = TestBackend.fetch_activity_completion(worker, "activity-inner")
+      assert %ActivityCompletion{
+               result:
+                 {:error,
+                  %Temporalex.Failure.ApplicationError{
+                    type: "FunctionClauseError",
+                    retryable?: true
+                  }}
+             } = TestBackend.fetch_activity_completion(worker, token)
+    end
   end
 
   test "activity context supports cooperative cancellation", %{worker: worker} do

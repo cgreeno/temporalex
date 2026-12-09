@@ -543,7 +543,7 @@ defmodule Temporalex.Server do
          %Temporalex.Failure.ApplicationError{
            message: Exception.message(error),
            type: inspect(error.__struct__),
-           retryable?: not input_mismatch?(error, activity, args),
+           retryable?: not input_mismatch?(error, activity),
            details: [inspect(error), Exception.format_stacktrace(__STACKTRACE__)]
          }}
     catch
@@ -567,12 +567,11 @@ defmodule Temporalex.Server do
 
   defp input_mismatch?(
          %FunctionClauseError{module: module, function: function, arity: arity},
-         %{module: module, implementation: function},
-         args
+         %{module: module, implementation: function, implementation_arity: arity}
        ),
-       do: arity == length(args)
+       do: true
 
-  defp input_mismatch?(_error, _activity, _args), do: false
+  defp input_mismatch?(_error, _activity), do: false
 
   defp application_error_from_reason(%Temporalex.Failure.ApplicationError{} = err), do: err
 
