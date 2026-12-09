@@ -116,6 +116,15 @@ defmodule Temporalex.TestingTest do
     def run(reason), do: {:error, reason}
   end
 
+  defmodule UnsafeCallWorkflow do
+    use Temporalex.Workflow
+
+    def run(_) do
+      Process.sleep(1)
+      {:ok, :slept}
+    end
+  end
+
   test "activity commands are asserted and completed through operation handles" do
     assert {:ok, run} = start_workflow(ActivityWorkflow, :value)
 
@@ -239,5 +248,49 @@ defmodule Temporalex.TestingTest do
 
     assert_failed(run, :planned)
     assert_replay(run)
+  end
+
+  describe "an assertion that finds no queued command" do
+    test "shows the failure when the workflow has already failed" do
+      assert {:ok, run} = start_workflow(ErrorWorkflow, :planned)
+
+      error = assert_raise ExUnit.AssertionError, fn -> assert_next_activity(run) end
+
+      assert error.message ==
+               "expected a scheduled activity, but no commands are queued and the workflow " <>
+                 "run is already terminal: {:failed_workflow, :planned}"
+    end
+
+    test "shows the reason when the workflow task has failed" do
+      assert {:ok, run} = start_workflow(UnsafeCallWorkflow, nil)
+
+      error = assert_raise ExUnit.AssertionError, fn -> assert_next_timer(run) end
+
+      assert error.message =~
+               "expected a started timer, but no commands are queued and the workflow run is " <>
+                 "already terminal: {:failed,"
+
+      assert error.message =~ "unsafe call Process.sleep/1"
+    end
+
+    test "shows the result when the workflow has completed" do
+      assert {:ok, run} = start_workflow(ActivityWorkflow, :value)
+      complete_activity(run, assert_next_activity(run), {:ok, :result})
+
+      error = assert_raise ExUnit.AssertionError, fn -> assert_next_command(run) end
+
+      assert error.message ==
+               "expected another workflow command, but no commands are queued and the workflow " <>
+                 "run is already terminal: {:completed, :result}"
+    end
+
+    test "says only that nothing is queued while the workflow is still running" do
+      assert {:ok, run} = start_workflow(ActivityWorkflow, :value)
+      assert_next_activity(run)
+
+      error = assert_raise ExUnit.AssertionError, fn -> assert_next_timer(run) end
+
+      assert error.message == "expected a started timer, but no commands are queued"
+    end
   end
 end
