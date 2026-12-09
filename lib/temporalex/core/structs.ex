@@ -88,7 +88,7 @@ defmodule Temporalex.Core.Thread do
             resume: nil,
             phase_id: nil,
             update_protocol_instance_id: nil,
-            signal?: false,
+            signal_name: nil,
             started?: false,
             non_cancellable_depth: 0
 end

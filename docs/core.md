@@ -385,6 +385,7 @@ Inside `API.phase/2`:
 - matching signal handlers run in the current phase scope
 - non-matching signals remain buffered
 - signal handlers may return `{:noreply, state}`, `{:stop, state}`, or `{:async, fun, state}`
+- a signal handler that raises, throws or exits drops that signal, and the phase state stays as it was. If the function from `{:async, fun, state}` fails, the state the handler returned and any `update_state/1` changes made before the failure are kept. Either way the phase carries on, and because a signal has no caller to reply to, the executor logs the failure at `:error` with its stacktrace and `workflow_id`, `run_id` and `signal_name` metadata. It does not log during replay, or when the failure is the `CancelledError` of a cancelled workflow
 
 ## Updates
 

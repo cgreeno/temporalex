@@ -11,6 +11,8 @@ defmodule Temporalex.ErrorPathsTest do
 
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias Temporalex.Core.Command
   alias Temporalex.Core.Job
   alias Temporalex.Core.TestHarness
@@ -102,7 +104,8 @@ defmodule Temporalex.ErrorPathsTest do
       assert {:waiting, _} = TestHarness.next(exec)
 
       # First signal: bad. Handler raises. Phase swallows it, state unchanged.
-      assert {:waiting, _} = TestHarness.send_signal(exec, "bad", [])
+      log = capture_log(fn -> assert {:waiting, _} = TestHarness.send_signal(exec, "bad", []) end)
+      assert log =~ ~s(signal handler for "bad" failed\n)
 
       # Phase still alive: inc bumps state to 1.
       assert {:waiting, _} = TestHarness.send_signal(exec, "inc", [])
