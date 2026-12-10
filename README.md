@@ -200,6 +200,14 @@ end
 activity under its retry policy. `type:` is the string a retry policy's
 `non_retryable_error_types` matches on.
 
+An activity that raises fails too, and is retried the same way, with one
+exception. When the input does not match a pattern or guard in the activity's
+head, as `charge("oops")` would not match
+`defactivity charge(amount) when is_integer(amount)`, the activity fails on its
+first attempt, because every attempt would get the same input. A
+`FunctionClauseError` raised by a function the activity calls is retried as
+usual.
+
 The workflow receives Temporal's failure tree. The business error is preserved
 as the cause:
 
