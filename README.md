@@ -11,7 +11,7 @@ The runtime uses a deterministic cooperative scheduler. The scheduler owns
 thread ordering, so the same activation transcript always produces the same
 command sequence. BEAM scheduling and mailbox timing do not change the result.
 
-> **Status: alpha.** In alpha testing on production non-critical flows.
+> **Status: beta.** Running in production on non-critical flows.
 >
 > Core design and scheduler authored by [@hansihe](https://github.com/hansihe).
 
